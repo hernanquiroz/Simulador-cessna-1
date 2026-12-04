@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Simulador Cessna - Panel Básico</title>
+    <style>
+        body { background-color: #333; color: white; font-family: monospace; text-align: center; }
+        canvas { background-color: #1a1a1a; border: 2px solid #555; border-radius: 10px; margin-top: 20px; }
+        .controls { margin-top: 20px; display: flex; justify-content: center; gap: 20px; }
+    </style>
+</head>
+<body>
+
+    <h2>Emulador de Panel - Cessna 172</h2>
+    <canvas id="panel" width="800" height="400"></canvas>
+
+    <div class="controls">
+        <label>Acelerador (Throttle): <input type="range" id="throttle" min="0" max="100" value="0"></label>
+        <label>Timón de Profundidad (Pitch): <input type="range" id="pitch" min="-1" max="1" value="0" step="0.1"></label>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('panel');
+        const ctx = canvas.getContext('2d');
+
+        // Estado del Avión (Física simplificada)
+        let state = {
+            airspeed: 0,     // Nudos
+            altitude: 0,     // Pies
+            pitch: 0,        // Ángulo (simplificado)
+            heading: 0,      // Rumbo en grados
+            vs: 0,           // Velocidad vertical (pies por minuto)
+            throttle: 0      // 0 a 1
+        };
+
+        // Controles
+        document.getElementById('throttle').addEventListener('input', (e) => {
+            state.throttle = e.target.value / 100;
+        });
+        document.getElementById('pitch').addEventListener('input', (e) => {
+            state.pitch = parseFloat(e.target.value);
+        });
+
+        // Lógica de Física Básica (FDM simplificado)
+        function updatePhysics() {
+            // Empuje vs Arrastre
+            let thrust = state.throttle * 5;
+            let drag = (state.airspeed * state.airspeed) * 0.005;
+            let acceleration = thrust - drag;
+            
+            // Velocidad (solo si estamos en tierra o volando)
+            state.airspeed += acceleration * 0.1;
+            if (state.airspeed < 0) state.airspeed = 0;
+
+            // Sustentación (necesitas velocidad para subir)
+            // Si tiras de la palanca (pitch > 0) y tienes velocidad, subes
+            if (state.airspeed > 40) { // Velocidad de despegue aproximada
+                state.vs = state.pitch * (state.airspeed / 60) * 1000;
+            } else {
+                state.vs = 0; // En el suelo no subes
+            }
+
+            // Altitud
+            state.altitude += state.vs / 60; // Convertir pies por minuto a pies por segundo
+            if (state.altitude < 0) { state.altitude = 0; state.vs = 0; }
+
+            // Rumbo (simulado, cambia lentamente si vuelas)
+            if (state.airspeed > 40) {
+                state.heading = (state.heading + 0.1) % 360; 
+            }
+        }
+
+        // Dibujo de Instrumentos
+        function drawGauge(x, y, radius, value, min, max, label, unit) {
+            ctx.save();
+            ctx.translate(x, y);
+            
+            // Carcasa
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#222';
+            ctx.fill();
+            ctx.strokeStyle = '#999';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Texto
+            ctx.fillStyle = 'white';
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, 0, radius - 10);
+
+            // Aguja (Simplificada)
+            let angle = Math.PI + (Math.PI * ((value - min) / (max - min)));
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(0, 10);
+            ctx.lineTo(0, -radius + 15);
+            ctx.strokeStyle = 'white';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // Bucle de Renderizado
+        function render() {
+            updatePhysics();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Fila Superior (Izquierda a Derecha: Velocímetro, Horizonte, Altímetro, Rumbo)
+            drawGauge(150, 150, 70, state.airspeed, 0, 200, 'VELOCIDAD (KT)', 'KT');
+            // Horizonte Artificial (Simplificado)
+            ctx.save();
+            ctx.translate(400, 150);
+            ctx.beginPath();
+            ctx.arc(0, 0, 70, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.fillStyle = '#1e90ff'; // Cielo
+            ctx.fillRect(-100, -100, 200, 100 + (state.pitch * 50));
+            ctx.fillStyle = '#8b4513'; // Tierra
+            ctx.fillRect(-100, (state.pitch * 50), 200, 100);
+            ctx.strokeStyle = 'yellow'; // Línea de horizonte
+            ctx.beginPath();
+            ctx.moveTo(-70, state.pitch * 50);
+            ctx.lineTo(70, state.pitch * 50);
+            ctx.stroke();
+            ctx.restore();
+            
+            drawGauge(650, 150, 70, state.altitude, 0, 10000, 'ALTITUD (FT)', 'FT');
+            drawGauge(150, 300, 70, state.heading, 0, 360, 'RUMBO (HDG)', 'DEG');
+
+            // Fila Inferior (Coordinador de giro, Indicador de Viraje, VSI)
+            drawGauge(400, 300, 70, state.vs, -2000, 2000, 'VEL. VERTICAL (FPM)', 'FPM');
+            
+            // Escribir datos de telemetría
+            ctx.fillStyle = 'lime';
+            ctx.font = '14px monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(`Airspeed: ${state.airspeed.toFixed(1)} kt`, 20, 20);
+            ctx.fillText(`Altitude: ${state.altitude.toFixed(0)} ft`, 20, 40);
+            ctx.fillText(`V/S: ${state.vs.toFixed(0)} fpm`, 20, 60);
+            ctx.fillText(`Pitch: ${state.pitch}`, 20, 80);
+
+            requestAnimationFrame(render);
+        }
+
+        render();
+    </script>
+</body>
+</html>
